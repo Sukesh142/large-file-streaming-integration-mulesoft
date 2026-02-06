@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:sharepoint="http://www.mulesoft.org/schema/mule/sharepoint"
+	xmlns:file="http://www.mulesoft.org/schema/mule/file"
+	xmlns:azure-storage="http://www.mulesoft.org/schema/mule/azure-storage" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/azure-storage http://www.mulesoft.org/schema/mule/azure-storage/current/mule-azure-storage.xsd
+http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+http://www.mulesoft.org/schema/mule/sharepoint http://www.mulesoft.org/schema/mule/sharepoint/current/mule-sharepoint.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<http:listener-config name="HTTP_Listener_config" doc:name="HTTP Listener config" doc:id="b47af697-9d8e-44e6-9d54-8e53f072c8c1" >
+		<http:listener-connection host="0.0.0.0" port="8081" />
+	</http:listener-config>
+	<sharepoint:sharepoint-online-config name="Sharepoint_Sharepoint_online" doc:name="Sharepoint Sharepoint online" doc:id="7bb7b3e2-5989-4ade-9cd5-6a7d53d65cb2" >
+		<sharepoint:oauth-authorization-code-connection siteUrl="https://cns520.sharepoint.com/sites/POC-Site" >
+			<sharepoint:oauth-authorization-code consumerKey="5f8040a0-aee9-4055-86e1-ee17ccc6ec11" consumerSecret="tmZ8Q~JYBBdMLTloHe0s5tPW2hBBdxInfK1vAdnC" authorizationUrl="https://login.microsoftonline.com/dc55e499-ae9a-4aca-b059-12db692ede52/oauth2/v2.0/authorize" accessTokenUrl="https://login.microsoftonline.com/dc55e499-ae9a-4aca-b059-12db692ede52/oauth2/v2.0/token" scopes="https://cns520.sharepoint.com/.default" />
+			<sharepoint:oauth-callback-config listenerConfig="HTTP_Listener_config" callbackPath="/callback" authorizePath="/authorize" externalCallbackUrl="http://localhost:8081/callback" />
+		</sharepoint:oauth-authorization-code-connection>
+	</sharepoint:sharepoint-online-config>
+	<http:request-config name="Oauth-Config" doc:name="HTTP Request configuration" doc:id="3d4b4ca7-18cc-4d7c-b57b-745eca1533ef" >
+		<http:request-connection host="login.microsoftonline.com" protocol="HTTPS"/>
+	</http:request-config>
+	<http:request-config name="Graph_HTTP" doc:name="HTTP Request configuration" doc:id="e511b62f-192d-45cc-94e4-81c54f8b3477" >
+		<http:request-connection protocol="HTTPS" host="graph.microsoft.com" port="443" />
+	</http:request-config>
+	<flow name="core42-azure-blob-appFlow" doc:id="5934c398-8270-4a96-8b27-7ad0cd9bccc2" >
+		<http:listener doc:name="Listener" doc:id="eb6e71e2-6e60-496b-8b55-11a59c72eb42" config-ref="HTTP_Listener_config" path="/UploadFile" allowedMethods="GET">
+			<http:response >
+				<http:body ><![CDATA[#[{
+  "status": "SUCCESS",
+  "message": "File download started successfully"
+}]]]></http:body>
+			</http:response>
+		</http:listener>
+		<logger level="INFO" doc:name="Flow started - Azure_Blob" doc:id="4b1e8edb-8c1c-4060-9db6-33179fab6d2a" message='#["Welcome azure blob"]'/>
+		<ee:transform doc:name="Oauth-Properties" doc:id="c6503bf9-96a2-4554-9693-fb6c6dae5f72" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+	scope:"https://graph.microsoft.com/.default",
+	client_id:"*****",
+	grant_type:"client_credentials",
+	client_secret:"*****"
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="Oauth-token" doc:id="d50c0630-c10c-46a8-acda-e24af326796f" config-ref="Oauth-Config" path="/dc55e499-ae9a-4aca-b059-12db692ede52/oauth2/v2.0/token">
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Content-Type" : "application/x-www-form-urlencoded"
+}]]]></http:headers>
+		</http:request>
+		<set-variable value="#[payload.access_token]" doc:name="accessToken" doc:id="7f145e05-b627-48b1-ad36-be66e35605f8" variableName="accessToken"/>
+		<http:request doc:name="Azure_blob" doc:id="8eded2af-ec6a-45bd-b232-b8129100c777" url="Azure-blob-url" outputMimeType="application/octet-stream" method="GET" requestStreamingMode="ALWAYS" sendBodyMode="ALWAYS">
+		</http:request>
+		
+		<set-variable value="#[payload]" doc:name="fileStream" doc:id="7564ac08-4084-4593-9b2a-4038555e2140" variableName="fileStream"/>
+		<http:request method="POST" doc:name="Graph_HTTP" doc:id="adf87932-4133-4c4a-8a85-4f9d0f49ee95" config-ref="Graph_HTTP" path="/v1.0/sites/cns520.sharepoint.com:/sites/POC-Site:/drive/root:/Shared Documents/Azure-blob-files/Detail_Enrollment_51265217__en.csv:/createUploadSession">
+			<http:body ><![CDATA[#[%dw 2.0
+output application/json
+---
+{
+  "item": {
+    "@microsoft.graph.conflictBehavior": "rename"
+  }
+}]]]></http:body>
+			<http:headers ><![CDATA[#[%dw 2.0
+output application/json
+---
+{
+    "Authorization": "Bearer " ++ vars.accessToken,
+    "Content-Type": "application/json"
+     }]]]></http:headers>
+		</http:request>
+		<set-variable value="#[payload.uploadUrl]" doc:name="uploadUrl" doc:id="a4797af7-bd9a-4bff-91f1-6b99cca88c4f" variableName="uploadUrl"/>
+		<http:request method="PUT" doc:name="Upload File to SharePoint" doc:id="7776da8a-e676-43c6-830f-d06c2798dc7e" config-ref="Graph_HTTP" path="#[vars.uploadUrl]" outputMimeType="application/octet-stream" requestStreamingMode="ALWAYS">
+			<http:body ><![CDATA[#[vars.fileStream]]]></http:body>
+			<http:headers ><![CDATA[#[%dw 2.0
+output application/json
+---
+{   
+     "Authorization": "Bearer " ++ vars.accessToken,
+    "Content-Type": "application/octet-stream"
+     }]]]></http:headers>
+		</http:request>
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    "status": "SUCCESS",&#10;    "message": "File Uploaded successfully to SharePoint"&#10;}]' doc:name="Success_Response" doc:id="e0002d3e-1bae-43d9-9e9f-7cc467868892" />
+		<logger level="INFO" doc:name="Logger" doc:id="52c8bea0-c672-4c5c-9c17-b8219a39694a" message="File successfully uploaded to SharePoint"/>
+	</flow>
+</mule>
